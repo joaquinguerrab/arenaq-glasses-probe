@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=600, height=600, initial-scale=1">
+<title>Arena Q Glasses — network probe</title>
+<link rel="icon" type="image/png" href="icon-64.png">
+<style>
+  html, body { margin: 0; width: 600px; height: 600px; overflow: hidden; background: #000; color: #cfefff;
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  main { padding: 24px 30px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: 2px; }
+  .meta { font-size: 16px; color: #7fa6b8; margin-bottom: 10px; word-break: break-all; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; gap: 12px; align-items: baseline; font-size: 22px; padding: 7px 0; border-bottom: 1px solid #16303c; }
+  li b { width: 86px; font-size: 20px; }
+  li span { flex: 1; } li em { font-style: normal; font-size: 16px; color: #7fa6b8; }
+  .ok b { color: #3dff8c; } .no b { color: #ff4d4d; } .wait b { color: #ffbf3d; }
+  .foot { font-size: 17px; color: #7fa6b8; margin-top: 10px; }
+  button { font-size: 22px; min-height: 64px; width: 100%; margin-top: 10px; background: #000; color: #cfefff;
+    border: 3px solid #cfefff; border-radius: 14px; }
+  button:focus { border-color: #3dff8c; color: #3dff8c; }
+</style>
+</head>
+<!--
+  Network probe (GLASSES_PLAN.md §3). Host this page at a PUBLIC https:// address, add it to the glasses,
+  and run Meta/tools/mock_feed.py --lan on the Arena Q Mac. Address of the Mac: ?mac=192.168.50.20 (default).
+  Test 5 is decided by the Mac's log ("PROBE REACHED THIS MAC"), not by this page: the browser is expected to
+  reject the certificate, but the connection attempt still reaches the Mac if a network path exists.
+-->
+<body>
+<main>
+  <h1>ARENA Q · NETWORK PROBE</h1>
+  <div class="meta" id="meta"></div>
+  <ul id="rows"></ul>
+  <button class="focusable" id="again" autofocus>RUN AGAIN</button>
+  <div class="foot" id="foot">Check the Mac's log for “PROBE REACHED THIS MAC”.</div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var p = new URLSearchParams(location.search);
+  var mac = p.get('mac') || '192.168.50.20';
+  var port = parseInt(p.get('port') || '8620', 10);
+  var ua = navigator.userAgent.match(/Chrom(e|ium)\/[\d.]+/);
+  document.getElementById('meta').textContent =
+    location.protocol + ' · Arena Q Mac ' + mac + ':' + port + ' · ' + (ua ? ua[0] : navigator.userAgent.slice(0, 60)) +
+    ' · onLine=' + navigator.onLine;
+
+  var tests = [
+    ['1 Internet', function () { return fetch('https://www.gstatic.com/generate_204', { mode: 'no-cors', cache: 'no-store' }); }],
+    ['2 This host', function () { return fetch('ping.txt?' + Date.now(), { cache: 'no-store' }).then(okOrThrow); }],
+    ['3 LAN http', function () { return fetch('http://' + mac + ':' + port + '/ping.txt?' + Date.now(), { cache: 'no-store' }).then(okOrThrow); }],
+    ['4 LAN ws', function () { return wsTry('ws://' + mac + ':' + port + '/glasses/v1/feed'); }],
+    ['5 LAN tls', function () { return wsTry('wss://' + mac + ':' + (port + 1) + '/'); }]
+  ];
+  function okOrThrow(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
+  function wsTry(url) {
+    return new Promise(function (resolve, reject) {
+      var ws;
+      try { ws = new WebSocket(url); } catch (e) { return reject(e); }
+      var t = setTimeout(function () { try { ws.close(); } catch (e) {} reject(new Error('timeout')); }, 6000);
+      ws.onopen = function () { clearTimeout(t); ws.close(); resolve(); };
+      ws.onerror = function () { clearTimeout(t); reject(new Error('error event')); };
+    });
+  }
+  function row(name, cls, word, detail) {
+    return '<li class="' + cls + '"><b>' + word + '</b><span>' + name + '</span><em>' + detail + '</em></li>';
+  }
+  function run() {
+    var rows = document.getElementById('rows');
+    var out = tests.map(function (t) { return row(t[0], 'wait', '…', ''); });
+    rows.innerHTML = out.join('');
+    tests.forEach(function (t, i) {
+      var start = performance.now();
+      var done = function (cls, word, detail) {
+        out[i] = row(t[0], cls, word, Math.round(performance.now() - start) + ' ms ' + detail);
+        rows.innerHTML = out.join('');
+      };
+      Promise.resolve().then(t[1]).then(function () { done('ok', 'YES', ''); },
+        function (e) { done('no', 'NO', String(e && e.message || e).slice(0, 28)); });
+    });
+  }
+  document.getElementById('again').addEventListener('click', run);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter') run(); });
+  run();
+})();
+</script>
+</body>
+</html>
